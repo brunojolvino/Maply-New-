@@ -1,13 +1,14 @@
-import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Platform, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useMemo } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, Platform, ActivityIndicator, Alert, TextInput, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+
 import { fonts } from '../constants/theme';
 import { useThemeColors } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { appointmentService } from '../services/appointmentService';
+import { supabase } from '../services/supabaseClient'; 
 
 const WEEK = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -19,7 +20,6 @@ const PERIODS: { label: string; slots: string[] }[] = [
 ];
 
 function buildGrid(year: number, month: number) {
-  // month: 0-indexed
   const first = new Date(year, month, 1);
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const startWeekday = first.getDay();
@@ -34,24 +34,49 @@ function buildGrid(year: number, month: number) {
 export default function Agendamento() {
   const colors = useThemeColors();
   const styles = createStyles(colors);
-  const { name, providerId, serviceId } = useLocalSearchParams<{ name?: string; providerId?: string; serviceId?: string }>();
-  const providerName = name || 'Zenith Wellness Center';
   const { user } = useAuth();
 
+  const { name, providerId } = useLocalSearchParams<{ name?: string; providerId?: string; }>();
+  
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth());
-  const [selectedDay, setSelectedDay] = useState<number | null>(10);
-  const [selectedTime, setSelectedTime] = useState<string | null>('14:00');
+  const [selectedDay, setSelectedDay] = useState<number | null>(today.getDate());
+  const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [customService, setCustomService] = useState(''); 
+  const [providerData, setProviderData] = useState<any>(null);
+
+  // Busca todos os dados reais do prestador
+  useEffect(() => {
+    const fetchProvider = async () => {
+      if (!providerId) return;
+      const { data } = await supabase
+        .from('provider_profiles')
+        .select('*')
+        .eq('id', providerId)
+        .single();
+        
+      if (data) setProviderData(data);
+    };
+    fetchProvider();
+  }, [providerId]);
 
   const cells = useMemo(() => buildGrid(year, month), [year, month]);
 
-  const goPrev = () => { const d = new Date(year, month - 1, 1); setYear(d.getFullYear()); setMonth(d.getMonth()); setSelectedDay(null); };
-  const goNext = () => { const d = new Date(year, month + 1, 1); setYear(d.getFullYear()); setMonth(d.getMonth()); setSelectedDay(null); };
+  const goPrev = () => { const d = new Date(year, month - 1, 1); setYear(d.getFullYear()); setMonth(d.getMonth()); setSelectedDay(null); setSelectedTime(null); };
+  const goNext = () => { const d = new Date(year, month + 1, 1); setYear(d.getFullYear()); setMonth(d.getMonth()); setSelectedDay(null); setSelectedTime(null); };
 
-  const summaryEnabled = selectedDay && selectedTime;
+  const summaryEnabled = selectedDay && selectedTime && customService.trim().length > 0;
+
+  const finalProviderName = providerData?.business_name || providerData?.full_name || name || 'Prestador de Serviço';
+  const rawRating = providerData?.average_rating || providerData?.rating;
+  const finalRating = rawRating ? Number(rawRating).toFixed(1) : '0.0'; 
+  const finalLocation = providerData?.location_text || providerData?.city || 'Região de Atendimento';
+  const finalCategory = providerData?.category_main || providerData?.category || 'Serviços';
+  const avatarUrl = providerData?.avatar_url || providerData?.profile_image;
 
   const handleSubmitAppointment = async () => {
     if (!summaryEnabled) return;
@@ -72,22 +97,29 @@ export default function Agendamento() {
         return;
       }
 
-      const { data, error } = await appointmentService.createAppointment({
+      const userData = user as any;
+      const nomeCliente = userData?.user_metadata?.full_name || userData?.user_metadata?.name || userData?.name || 'Cliente Maply';
+
+      const { error } = await supabase.from('appointments').insert({
+        provider_id: providerId,
         client_id: user.id,
-        provider_id: String(providerId),
-        service_id: serviceId ? String(serviceId) : null,
-        scheduled_at: scheduledDate.toISOString(),
-        duration_minutes: 60,
-        total_price: 180,
-        status: 'pendente',
+        client_name: nomeCliente,
+        service_requested: customService, 
+        scheduled_at: scheduledDate.toISOString(), 
+        status: 'pendente' 
       });
 
       if (error) {
-        setSubmitError(error);
+        setSubmitError(error.message);
         return;
       }
 
-      router.replace({ pathname: '/agendamento-confirmado', params: { appointmentId: data?.id || '' } });
+      Alert.alert(
+        "Agendamento Solicitado! 🎉", 
+        `Seu pedido foi enviado para ${finalProviderName}. O prestador irá confirmar em breve.`,
+        [{ text: "Entendido", onPress: () => router.back() }]
+      );
+      
     } catch (err: any) {
       setSubmitError(err?.message || 'Não foi possível concluir o agendamento.');
     } finally {
@@ -108,28 +140,41 @@ export default function Agendamento() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        
+        {/* CARD DO PRESTADOR COMPLETO */}
         <View style={styles.providerCard}>
           <View style={styles.providerImg}>
-            <MaterialIcons name="spa" size={28} color={colors.secondary} />
+            {avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={{ width: '100%', height: '100%', borderRadius: 14 }} />
+            ) : (
+              <MaterialIcons name="spa" size={28} color={colors.secondary} />
+            )}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.providerName} numberOfLines={1}>{providerName}</Text>
+            <Text style={styles.providerName} numberOfLines={1}>{finalProviderName}</Text>
+            <Text style={styles.providerCategory}>{finalCategory}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-              <MaterialIcons name="star" size={14} color={colors.secondary} />
-              <Text style={styles.providerMeta}>4.9</Text>
+              {/* 🚀 COR DA ESTRELA ALTERADA PARA AMBER PARA FICAR AMARELA */}
+              <MaterialIcons name="star" size={14} color={AMBER} />
+              <Text style={styles.providerMeta}>{finalRating}</Text>
               <MaterialIcons name="location-on" size={14} color={colors.onSurfaceVariant} style={{ marginLeft: 6 }} />
-              <Text style={styles.providerMeta}>1.2km</Text>
+              <Text style={styles.providerMeta} numberOfLines={1}>{finalLocation}</Text>
             </View>
           </View>
         </View>
 
-        <Text style={styles.sectionTitle}>Serviço Selecionado</Text>
-        <View style={styles.serviceCard}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.serviceName}>Massagem Terapêutica</Text>
-            <Text style={styles.serviceDuration}>Duração: 60 minutos</Text>
-          </View>
-          <Text style={styles.servicePrice}>R$ 180,00</Text>
+        {/* CAMPO DE TEXTO LIVRE */}
+        <Text style={styles.sectionTitle}>O que você precisa?</Text>
+        <View style={styles.inputContainer}>
+          <TextInput
+            style={styles.textInputArea}
+            placeholder="Ex: Preciso de uma revisão no motor..."
+            placeholderTextColor={colors.outlineVariant}
+            value={customService}
+            onChangeText={setCustomService}
+            multiline
+            textAlignVertical="top"
+          />
         </View>
 
         <Text style={styles.sectionTitle}>Informações Importantes</Text>
@@ -140,7 +185,7 @@ export default function Agendamento() {
           </View>
           <View style={[styles.infoRow, { marginTop: 10 }]}>
             <MaterialIcons name="payments" size={20} color={colors.primary} />
-            <Text style={styles.infoText}>Pagamento realizado presencialmente ou via app.</Text>
+            <Text style={styles.infoText}>O valor final será confirmado pelo prestador no aplicativo.</Text>
           </View>
         </View>
 
@@ -156,21 +201,24 @@ export default function Agendamento() {
           </View>
           <View style={styles.grid}>
             {cells.map((c, i) => {
+              const cellDate = new Date(year, month, c.day);
+              const isPastDay = cellDate.setHours(0,0,0,0) < new Date().setHours(0,0,0,0);
+              const isDisabled = !c.current || isPastDay;
               const active = c.current && c.day === selectedDay;
+
               return (
                 <Pressable
                   key={i}
-                  disabled={!c.current}
-                  onPress={() => setSelectedDay(c.day)}
+                  disabled={isDisabled}
+                  onPress={() => { setSelectedDay(c.day); setSelectedTime(null); }}
                   style={styles.dayCell}
                 >
-                  {/* AJUSTADO: Centralização perfeita usando View interna */}
                   <View style={active ? styles.activeCircleView : styles.inactiveCircleView}>
                     <Text 
                       style={[
                         styles.dayText, 
-                        !c.current && styles.dayTextMuted, // Cinza para dias fora do mês
-                        active && styles.dayTextActive     // Branco apenas quando selecionado
+                        isDisabled && styles.dayTextMuted,
+                        active && styles.dayTextActive 
                       ]}
                     >
                       {c.day}
@@ -189,10 +237,20 @@ export default function Agendamento() {
               <Text style={styles.periodLabel}>{p.label}</Text>
               <View style={styles.slotsWrap}>
                 {p.slots.map((s) => {
+                  const [h, m] = s.split(':').map(Number);
+                  const slotDate = new Date(year, month, selectedDay || 1, h, m);
+                  const isPastTime = slotDate.getTime() < new Date().getTime(); 
+                  
                   const active = selectedTime === s;
+                  
                   return (
-                    <Pressable key={s} onPress={() => setSelectedTime(s)} style={[styles.slot, active && styles.slotActive]}>
-                      <Text style={[styles.slotText, active && styles.slotTextActive]}>{s}</Text>
+                    <Pressable 
+                      key={s} 
+                      disabled={isPastTime}
+                      onPress={() => setSelectedTime(s)} 
+                      style={[styles.slot, active && styles.slotActive, isPastTime && { opacity: 0.3, backgroundColor: '#F3F4F6' }]}
+                    >
+                      <Text style={[styles.slotText, active && styles.slotTextActive, isPastTime && { color: '#9CA3AF' }]}>{s}</Text>
                     </Pressable>
                   );
                 })}
@@ -203,8 +261,10 @@ export default function Agendamento() {
 
         {summaryEnabled ? (
           <View style={styles.summary}>
-            <Text style={styles.summaryLabel}>Resumo do agendamento:</Text>
+            <Text style={styles.summaryLabel}>Resumo da solicitação:</Text>
             <Text style={styles.summaryValue}>{selectedDay} de {MONTHS[month]}, às {selectedTime}</Text>
+            <Text style={[styles.summaryLabel, {marginTop: 6}]}>Serviço:</Text>
+            <Text style={styles.summaryValue}>{customService}</Text>
           </View>
         ) : null}
 
@@ -222,7 +282,7 @@ export default function Agendamento() {
           disabled={!summaryEnabled || isSubmitting}
           onPress={handleSubmitAppointment}
         >
-          {isSubmitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.ctaText}>Agendar Agora</Text>}
+          {isSubmitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.ctaText}>Solicitar Agendamento</Text>}
         </Pressable>
       </View>
     </SafeAreaView>
@@ -234,6 +294,8 @@ const shadow = Platform.select({
   default: { elevation: 2 },
 }) as object;
 
+const AMBER = '#F59E0B';
+
 const createStyles = (colors: any) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.surface },
   header: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.outlineVariant, backgroundColor: colors.surface },
@@ -243,16 +305,15 @@ const createStyles = (colors: any) => StyleSheet.create({
   scroll: { padding: 20, paddingBottom: 120 },
 
   providerCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, backgroundColor: colors.white, borderRadius: 14, ...shadow },
-  providerImg: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0, 134, 255,0.18)' },
+  providerImg: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0, 134, 255,0.18)', overflow: 'hidden' },
   providerName: { fontFamily: fonts.headline, fontSize: 16, color: colors.primary },
+  providerCategory: { fontFamily: fonts.body, fontSize: 13, color: colors.onSurfaceVariant, marginTop: 2 },
   providerMeta: { fontFamily: fonts.body, fontSize: 12, color: colors.onSurfaceVariant },
 
   sectionTitle: { fontFamily: fonts.headline, fontSize: 16, color: colors.primary, marginTop: 22, marginBottom: 10 },
 
-  serviceCard: { flexDirection: 'row', alignItems: 'center', padding: 14, backgroundColor: colors.white, borderRadius: 14, ...shadow },
-  serviceName: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.primary },
-  serviceDuration: { fontFamily: fonts.body, fontSize: 12, color: colors.onSurfaceVariant, marginTop: 4 },
-  servicePrice: { fontFamily: fonts.headline, fontSize: 16, color: colors.secondary },
+  inputContainer: { backgroundColor: colors.white, borderRadius: 14, ...shadow },
+  textInputArea: { padding: 16, fontFamily: fonts.body, fontSize: 15, color: colors.primary, minHeight: 90 },
 
   infoCard: { padding: 14, backgroundColor: colors.white, borderRadius: 14, ...shadow },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -290,7 +351,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   
   dayText: { fontFamily: fonts.body, fontSize: 14, color: colors.primary },
-  dayTextMuted: { color: colors.outlineVariant },
+  dayTextMuted: { color: colors.outlineVariant, opacity: 0.4 },
   dayTextActive: { color: colors.white, fontFamily: fonts.bodyBold },
 
   periodLabel: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.onSurfaceVariant, marginBottom: 8 },

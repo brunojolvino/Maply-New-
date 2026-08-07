@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, Pressable, Platform, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
@@ -9,6 +9,7 @@ import { useThemeColors } from '../../contexts/ThemeContext';
 import { AVATAR_URL } from '../../constants/mockData';
 import { useAuth } from '../../contexts/AuthContext';
 import { useDrawer } from '../../contexts/DrawerContext';
+import { supabase } from '../../services/supabaseClient'; 
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HEADER_BLUE = '#0066FF';
@@ -20,6 +21,35 @@ export default function Perfil() {
   
   // Hook para abrir o menu lateral (Drawer)
   const { openDrawer } = useDrawer();
+
+  // 🚀 ESTADO PARA A BOLINHA VERMELHA (Orçamentos não lidos)
+  const [orcamentosNaoLidos, setOrcamentosNaoLidos] = useState(0);
+
+  // 🚀 BUSCAR ORÇAMENTOS NÃO LIDOS NO BANCO
+  useEffect(() => {
+    const buscarNotificacoes = async () => {
+      if (!user?.id) return;
+
+      try {
+        // Conectado com a sua tabela 'orcamentos' da imagem!
+        const { count, error } = await supabase
+          .from('orcamentos') 
+          .select('*', { count: 'exact', head: true })
+          .eq('client_id', user.id) // Confirme se a coluna é client_id ou user_id
+          .eq('is_read', false);    // Confirme se a coluna é is_read ou lido
+
+        if (!error && count !== null) {
+          setOrcamentosNaoLidos(count);
+        }
+      } catch (err) {
+        console.log("Erro ao buscar orçamentos não lidos", err);
+      }
+    };
+
+    if (isLoggedIn) {
+      buscarNotificacoes();
+    }
+  }, [user?.id, isLoggedIn]);
 
   // TELA PARA USUÁRIO NÃO LOGADO
   if (!isLoggedIn) {
@@ -34,7 +64,6 @@ export default function Perfil() {
             <View style={styles.logoContainerAbsolute} pointerEvents="none">
               <Text style={styles.headerLogoText}>Meu Perfil</Text>
             </View>
-            {/* Espaço vazio para manter o título centrado */}
             <View style={{ width: 34 }} />
           </View>
         </View>
@@ -58,17 +87,15 @@ export default function Perfil() {
   }
 
   const handleMenuPress = (id: string) => {
-    // Novas rotas adicionadas aqui!
     if (id === 'salvos') {
       router.push('/salvos');
     } else if (id === 'orcamentos') {
+      // Quando ele clica, zera a bolinha temporariamente na tela
+      setOrcamentosNaoLidos(0); 
       router.push('/meus-orcamentos');
     } else if (id === 'proProfile') {
-      if (user?.isProvider) {
-        router.push('/perfil-prestador');
-      } else {
-        router.push('/auth/cadastro-prestador');
-      }
+      // Vai direto para o perfil do prestador, sem barreiras!
+      router.push('/perfil-prestador');
     } else if (id === 'info') {
       router.push('/informacoes-pessoais');
     } else if (id === 'notif') {
@@ -84,21 +111,17 @@ export default function Perfil() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <StatusBar style="light" />
       
-      {/* CABEÇALHO CUSTOMIZADO */}
       <View style={styles.fixedHeader}>
         <View style={styles.customHeaderRow}>
-          {/* Botão de Menu Lateral (Esquerda) */}
           <Pressable style={styles.iconBtn} onPress={() => { if (typeof openDrawer === 'function') openDrawer(); }}>
             <Ionicons name="menu" size={32} color="#FFFFFF" />
           </Pressable>
 
-          {/* Título Centralizado (Meio) */}
           <View style={styles.logoContainerAbsolute} pointerEvents="none">
             <Text style={styles.headerLogoText}>Meu Perfil</Text>
           </View>
           
-          {/* Botão Premium (Direita) - QR Code */}
-          <Pressable style={styles.iconBtn} onPress={() => {/* Lógica do modal de QR Code no futuro */}}>
+          <Pressable style={styles.iconBtn} onPress={() => {}}>
             <Ionicons name="qr-code-outline" size={26} color="#FFFFFF" />
           </Pressable>
         </View>
@@ -112,7 +135,6 @@ export default function Perfil() {
 
           <View style={styles.overlapContainer}>
             
-            {/* CARTÃO DE PERFIL */}
             <View style={styles.profileHeroCard}>
               <View style={styles.avatarRow}>
                 <View style={styles.avatarWrapper}>
@@ -131,7 +153,6 @@ export default function Perfil() {
               </View>
             </View>
 
-            {/* NOVA SEÇÃO: MINHAS ATIVIDADES */}
             <Text style={styles.groupTitle}>Minhas Atividades</Text>
             <View style={styles.menuIsland}>
               
@@ -150,15 +171,21 @@ export default function Perfil() {
                   <MaterialIcons name="receipt" size={20} color="#10B981" />
                 </View>
                 <Text style={styles.menuLabel}>Meus Orçamentos</Text>
+                
+                {/* A BOLINHA VERMELHA APARECE AQUI SE TIVER ORÇAMENTOS NÃO LIDOS */}
+                {orcamentosNaoLidos > 0 && (
+                  <View style={styles.redBadge}>
+                    <Text style={styles.redBadgeText}>{orcamentosNaoLidos}</Text>
+                  </View>
+                )}
+
                 <MaterialIcons name="chevron-right" size={20} color="#9CA3AF" />
               </Pressable>
 
             </View>
 
-            {/* SEÇÃO MAPLY PARA PROFISSIONAIS */}
             <Text style={styles.groupTitle}>Maply para Profissionais</Text>
             <View style={styles.menuIsland}>
-              
               <Pressable style={styles.menuRow} onPress={() => handleMenuPress('proProfile')}>
                 <View style={[styles.menuIcon, { backgroundColor: 'rgba(245, 158, 11, 0.1)' }]}>
                   <MaterialIcons name="storefront" size={20} color="#F59E0B" />
@@ -166,10 +193,8 @@ export default function Perfil() {
                 <Text style={styles.menuLabel}>Meu Perfil Profissional</Text>
                 <MaterialIcons name="chevron-right" size={20} color="#9CA3AF" />
               </Pressable>
-
             </View>
 
-            {/* SEÇÃO MINHA CONTA */}
             <Text style={styles.groupTitle}>Minha Conta</Text>
             <View style={styles.menuIsland}>
               <Pressable style={styles.menuRow} onPress={() => handleMenuPress('info')}>
@@ -191,7 +216,6 @@ export default function Perfil() {
               </Pressable>
             </View>
 
-            {/* SEÇÃO SEGURANÇA E PRIVACIDADE */}
             <Text style={styles.groupTitle}>Segurança e Privacidade</Text>
             <View style={styles.menuIsland}>
               <Pressable style={styles.menuRow} onPress={() => handleMenuPress('sec')}>
@@ -298,6 +322,22 @@ const createStyles = (colors: any) => StyleSheet.create({
   menuIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0, 102, 255, 0.08)', alignItems: 'center', justifyContent: 'center' },
   menuLabel: { flex: 1, fontFamily: fonts.bodyBold, fontSize: 14, color: '#1A1A1A' },
   rowDivider: { height: 1, backgroundColor: '#F3F4F6', marginLeft: 66 }, 
+
+  redBadge: {
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 12,
+    minWidth: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 4,
+  },
+  redBadgeText: {
+    fontFamily: fonts.bodyBold,
+    fontSize: 11,
+    color: '#FFFFFF',
+  },
 
   logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 32, paddingVertical: 16, borderRadius: 20, backgroundColor: '#FFF1F1', borderWidth: 1, borderColor: '#FEE2E2' },
   logoutText: { fontFamily: fonts.bodyBold, fontSize: 14, color: '#FF4444' },

@@ -9,7 +9,13 @@ const BLUE = '#0066FF';
 const GREEN = '#10B981';
 const AMBER = '#F59E0B';
 
-type Props = { visible: boolean; onClose: () => void };
+// 🚀 AGORA ELE RECEBE AS FUNÇÕES DE APLICAR FILTRO
+type Props = { 
+  visible: boolean; 
+  onClose: () => void; 
+  initialFilters: any;
+  onApply: (filters: any) => void;
+};
 
 const SORT_OPTIONS = [
   { id: 'near', label: 'Mais próximos', icon: 'near-me' as const },
@@ -31,42 +37,40 @@ const shadow = Platform.select({
   default: { elevation: 4 },
 }) as object;
 
-export default function FiltrosModal({ visible, onClose }: Props) {
+export default function FiltrosModal({ visible, onClose, initialFilters, onApply }: Props) {
   const colors = useThemeColors();
   const styles = createStyles(colors);
   
   // ESTADOS DOS FILTROS
   const [sort, setSort] = useState('near');
-  const [onlineOnly, setOnlineOnly] = useState(true);
-  const [distance, setDistance] = useState(10);
+  const [onlineOnly, setOnlineOnly] = useState(false);
+  const [distance, setDistance] = useState(50);
   const [priceRange, setPriceRange] = useState<string[]>([]);
   const [minRating, setMinRating] = useState('any');
   
   const translate = useRef(new Animated.Value(600)).current;
   const trackWidth = useRef(0);
-  const prevDist = useRef(10); // Para controlar a vibração
+  const prevDist = useRef(50);
 
-  // Simulação de "Resultados Encontrados"
-  const [resultCount, setResultCount] = useState(24);
-
-  // Lógica de Animação do Modal
+  // 🚀 SINCRONIZA COM OS FILTROS ATUAIS QUANDO ABRE
   useEffect(() => {
-    if (visible) {
+    if (visible && initialFilters) {
+      setSort(initialFilters.sort || 'near');
+      setOnlineOnly(initialFilters.onlineOnly || false);
+      setDistance(initialFilters.distance || 50);
+      setPriceRange(initialFilters.priceRange || []);
+      setMinRating(initialFilters.minRating || 'any');
+      
       Animated.timing(translate, { toValue: 0, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     } else {
       translate.setValue(600);
     }
-  }, [visible, translate]);
-
-  // Efeito para simular mudança no número de resultados ao alterar filtros
-  useEffect(() => {
-    setResultCount(Math.floor(Math.random() * 40) + 5);
-  }, [sort, onlineOnly, distance, priceRange, minRating]);
+  }, [visible, initialFilters, translate]);
 
   const reset = () => { 
     setSort('near'); 
     setOnlineOnly(false); 
-    setDistance(10); 
+    setDistance(50); 
     setPriceRange([]);
     setMinRating('any');
   };
@@ -85,7 +89,6 @@ export default function FiltrosModal({ visible, onClose }: Props) {
     setMinRating(r);
   };
 
-  // Lógica do Arrastar com Vibração Háptica
   const updateDistance = (x: number) => {
     if (trackWidth.current === 0) return;
     let percent = x / trackWidth.current;
@@ -95,7 +98,6 @@ export default function FiltrosModal({ visible, onClose }: Props) {
     const val = Math.round(1 + percent * 49);
     
     if (val !== prevDist.current) {
-      // Vibra levemente ao passar por marcos exatos
       if ([10, 25, 50].includes(val)) {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
@@ -108,20 +110,25 @@ export default function FiltrosModal({ visible, onClose }: Props) {
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (evt) => updateDistance(evt.nativeEvent.locationX),
-      onPanResponderMove: (evt) => updateDistance(evt.nativeEvent.locationX),
+      onPanResponderGrant: (evt: any) => updateDistance(evt.nativeEvent.locationX),
+      onPanResponderMove: (evt: any) => updateDistance(evt.nativeEvent.locationX),
     })
   ).current;
+
+  // 🚀 ENVIA PARA A TELA DE BUSCA
+  const handleApply = () => {
+    onApply({ sort, onlineOnly, distance, priceRange, minRating });
+  };
 
   return (
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
       <Animated.View style={[styles.sheet, { transform: [{ translateY: translate }] }]}>
         
-        {/* GRABBER E CABEÇALHO */}
-        <View style={styles.grabberWrap}>
+        <Pressable style={styles.grabberWrap} onPress={onClose} hitSlop={15}>
           <View style={styles.grabber} />
-        </View>
+        </Pressable>
+        
         <View style={styles.header}>
           <Text style={styles.title}>Filtros</Text>
           <Pressable hitSlop={8} onPress={reset}>
@@ -131,7 +138,6 @@ export default function FiltrosModal({ visible, onClose }: Props) {
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
           
-          {/* ORDENAÇÃO */}
           <Text style={styles.sectionTitle}>Ordenar por</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalScrollRow}>
             {SORT_OPTIONS.map((opt) => {
@@ -151,7 +157,6 @@ export default function FiltrosModal({ visible, onClose }: Props) {
 
           <View style={styles.divider} />
 
-          {/* FAIXA DE PREÇO */}
           <View style={styles.priceHeaderRow}>
             <Text style={styles.sectionTitle}>Faixa de Preço</Text>
             {priceRange.length > 0 && <Text style={styles.selectionCountLabel}>{priceRange.length} selecionados</Text>}
@@ -173,7 +178,6 @@ export default function FiltrosModal({ visible, onClose }: Props) {
 
           <View style={styles.divider} />
 
-          {/* AVALIAÇÃO MÍNIMA */}
           <Text style={styles.sectionTitle}>Avaliação Mínima</Text>
           <View style={styles.ratingRow}>
             {RATINGS.map((r) => {
@@ -193,7 +197,6 @@ export default function FiltrosModal({ visible, onClose }: Props) {
 
           <View style={styles.divider} />
 
-          {/* TOGGLE ONLINE PREMIUM */}
           <View style={styles.preferenceCard}>
             <View style={styles.preferenceHeader}>
               <View style={[styles.iconCircle, { backgroundColor: onlineOnly ? 'rgba(16, 185, 129, 0.1)' : 'rgba(107, 114, 128, 0.1)' }]}>
@@ -212,7 +215,6 @@ export default function FiltrosModal({ visible, onClose }: Props) {
             </View>
           </View>
 
-          {/* DISTÂNCIA (ARRASTÁVEL COM VIBRAÇÃO) */}
           <View style={styles.distanceBox}>
             <View style={styles.distanceHeader}>
               <Text style={styles.sectionTitle}>Distância Máxima</Text>
@@ -240,10 +242,9 @@ export default function FiltrosModal({ visible, onClose }: Props) {
           </View>
         </ScrollView>
 
-        {/* BOTÃO APLICAR INTELIGENTE */}
         <View style={styles.footer}>
-          <Pressable style={styles.applyBtn} onPress={onClose}>
-            <Text style={styles.applyBtnText}>Mostrar {resultCount} profissionais</Text>
+          <Pressable style={styles.applyBtn} onPress={handleApply}>
+            <Text style={styles.applyBtnText}>Aplicar Filtros</Text>
           </Pressable>
         </View>
 
@@ -254,55 +255,20 @@ export default function FiltrosModal({ visible, onClose }: Props) {
 
 const createStyles = (colors: any) => StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)' },
-  
-  sheet: { 
-    position: 'absolute', 
-    left: 0, 
-    right: 0, 
-    bottom: 0, 
-    maxHeight: '90%', 
-    backgroundColor: '#FFFFFF', 
-    borderTopLeftRadius: 28, 
-    borderTopRightRadius: 28, 
-    ...shadow
-  },
-  
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '90%', backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, ...shadow },
   grabberWrap: { alignItems: 'center', paddingTop: 12, paddingBottom: 8 },
   grabber: { width: 48, height: 5, borderRadius: 3, backgroundColor: '#E5E7EB' },
-  
-  header: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between', 
-    paddingHorizontal: 24, 
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6'
-  },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   title: { fontFamily: fonts.headline, fontSize: 20, color: '#1A1A1A' },
   clear: { fontFamily: fonts.bodyBold, fontSize: 14, color: BLUE },
-  
   scrollContent: { padding: 24, paddingBottom: 40 },
-  
   sectionTitle: { fontFamily: fonts.headline, fontSize: 16, color: '#1A1A1A', marginBottom: 12 },
   divider: { height: 1, backgroundColor: '#F3F4F6', marginVertical: 24 },
-  
   horizontalScrollRow: { gap: 10, paddingBottom: 4 },
-  sortChip: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    gap: 6, 
-    paddingHorizontal: 16, 
-    paddingVertical: 10, 
-    borderRadius: 20, 
-    backgroundColor: '#FFFFFF', 
-    borderWidth: 1, 
-    borderColor: '#E5E7EB',
-  },
+  sortChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5E7EB' },
   sortChipActive: { backgroundColor: 'rgba(0, 102, 255, 0.08)', borderColor: BLUE },
   sortText: { fontFamily: fonts.bodyBold, fontSize: 13, color: '#4B5563' },
   sortTextActive: { color: BLUE },
-  
   priceHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   selectionCountLabel: { fontFamily: fonts.bodyBold, fontSize: 12, color: BLUE, marginBottom: 12 },
   priceRow: { flexDirection: 'row', gap: 10 },
@@ -310,13 +276,11 @@ const createStyles = (colors: any) => StyleSheet.create({
   pricePillActive: { backgroundColor: '#1A1A1A', borderColor: '#1A1A1A' },
   pricePillText: { fontFamily: fonts.headline, fontSize: 16, color: '#4B5563' },
   pricePillTextActive: { color: '#FFFFFF' },
-
   ratingRow: { flexDirection: 'row', gap: 10 },
   ratingPill: { flexDirection: 'row', flex: 1, paddingVertical: 12, borderRadius: 16, borderWidth: 1, borderColor: '#E5E7EB', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
   ratingPillActive: { backgroundColor: '#1A1A1A', borderColor: '#1A1A1A' },
   ratingPillText: { fontFamily: fonts.bodyBold, fontSize: 13, color: '#4B5563' },
   ratingPillTextActive: { color: '#FFFFFF' },
-  
   preferenceCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, marginBottom: 24, borderWidth: 1, borderColor: '#E5E7EB', ...shadow },
   preferenceHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   iconCircle: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
@@ -324,45 +288,17 @@ const createStyles = (colors: any) => StyleSheet.create({
   preferenceTexts: { flex: 1 },
   preferenceTitle: { fontFamily: fonts.bodyBold, fontSize: 14, color: '#1A1A1A' },
   preferenceSub: { fontFamily: fonts.body, fontSize: 12, color: '#6B7280', marginTop: 2 },
-  
   distanceBox: { marginTop: 8 },
   distanceHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   distanceValue: { fontFamily: fonts.headline, fontSize: 18, color: BLUE },
-  
   trackWrap: { paddingVertical: 14 },
   track: { height: 6, borderRadius: 3, backgroundColor: '#E5E7EB', position: 'relative' },
   fill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 3, backgroundColor: BLUE },
-  thumb: { 
-    position: 'absolute', 
-    top: -11, 
-    marginLeft: -14, 
-    width: 28, 
-    height: 28, 
-    borderRadius: 14, 
-    backgroundColor: '#FFFFFF', 
-    borderWidth: 2, 
-    borderColor: BLUE,
-    ...shadow
-  },
-  
+  thumb: { position: 'absolute', top: -11, marginLeft: -14, width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: BLUE, ...shadow },
   scaleRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
   scaleText: { fontFamily: fonts.bodyBold, fontSize: 12, color: '#9CA3AF' },
   scaleTextActive: { color: '#1A1A1A' },
-  
-  footer: { 
-    paddingHorizontal: 24, 
-    paddingTop: 16, 
-    paddingBottom: Platform.OS === 'ios' ? 34 : 24, 
-    borderTopWidth: 1, 
-    borderTopColor: '#F3F4F6',
-    backgroundColor: '#FFFFFF' 
-  },
-  applyBtn: { 
-    paddingVertical: 16, 
-    borderRadius: 16, 
-    backgroundColor: '#1A1A1A', 
-    alignItems: 'center',
-    ...shadow
-  },
+  footer: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: Platform.OS === 'ios' ? 34 : 24, borderTopWidth: 1, borderTopColor: '#F3F4F6', backgroundColor: '#FFFFFF' },
+  applyBtn: { paddingVertical: 16, borderRadius: 16, backgroundColor: '#1A1A1A', alignItems: 'center', ...shadow },
   applyBtnText: { fontFamily: fonts.bodyBold, fontSize: 16, color: '#FFFFFF' },
 });

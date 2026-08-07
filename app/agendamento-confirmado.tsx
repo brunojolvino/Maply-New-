@@ -1,11 +1,12 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar'; // <-- Import adicionado aqui
+import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { fonts } from '../constants/theme';
 import { useThemeColors } from '../contexts/ThemeContext';
+import { supabase } from '../services/supabaseClient';
 
 type IconName = React.ComponentProps<typeof MaterialIcons>['name'];
 
@@ -27,11 +28,44 @@ function Row({ icon, label, value, sub }: { icon: IconName; label: string; value
 export default function AgendamentoConfirmado() {
   const colors = useThemeColors();
   const styles = createStyles(colors);
-  const goHome = () => router.dismissTo('/tabs');
+  
+  // 🚀 Pega o ID do agendamento recém-criado
+  const { appointmentId } = useLocalSearchParams<{ appointmentId?: string }>();
+  
+  const [loading, setLoading] = useState(true);
+  const [resumo, setResumo] = useState<any>(null);
+
+  useEffect(() => {
+    const buscarResumo = async () => {
+      if (!appointmentId) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from('appointments')
+          .select('*, provider_profiles(business_name, location_text)')
+          .eq('id', appointmentId)
+          .single();
+
+        if (!error && data) {
+          setResumo(data);
+        }
+      } catch (err) {
+        console.error("Erro ao buscar recibo:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    buscarResumo();
+  }, [appointmentId]);
+
+  const goHome = () => router.dismissAll();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* DEIXA OS ÍCONES DO CELULAR (BATERIA/HORA) ESCUROS PARA DAR CONTRASTE */}
       <StatusBar style="dark" />
 
       <View style={styles.header}>
@@ -46,17 +80,37 @@ export default function AgendamentoConfirmado() {
           <View style={styles.successCircle}>
             <MaterialIcons name="check-circle" size={72} color={colors.secondary} />
           </View>
-          <Text style={styles.title}>Agendamento Confirmado</Text>
-          <Text style={styles.subtitle}>Seu horário foi reservado com sucesso. Você receberá um lembrete antes do atendimento.</Text>
+          <Text style={styles.title}>Solicitação Enviada!</Text>
+          <Text style={styles.subtitle}>Seu pedido foi enviado ao prestador. Você será notificado assim que ele confirmar o horário e o valor.</Text>
         </View>
 
-        <View style={styles.card}>
-          <Row icon="check-circle" label="Serviço" value="Massagem Terapêutica" sub="Lumina Wellness Center" />
-          <View style={styles.divider} />
-          <Row icon="calendar-today" label="Data e Hora" value="15 de Outubro, 2023" sub="14:30 - 15:30" />
-          <View style={styles.divider} />
-          <Row icon="location-on" label="Localização" value="Av. Paulista, 1200" sub="Bela Vista, São Paulo" />
-        </View>
+        {loading ? (
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+        ) : resumo ? (
+          <View style={styles.card}>
+            <Row 
+              icon="check-circle" 
+              label="Serviço Solicitado" 
+              value={resumo.service_requested} 
+              sub={resumo.provider_profiles?.business_name || 'Prestador Parceiro'} 
+            />
+            <View style={styles.divider} />
+            <Row 
+              icon="calendar-today" 
+              label="Data e Hora Sugerida" 
+              value={new Date(resumo.scheduled_date).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })} 
+              sub={new Date(resumo.scheduled_date).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} 
+            />
+            <View style={styles.divider} />
+            <Row 
+              icon="location-on" 
+              label="Localização" 
+              value={resumo.provider_profiles?.location_text || 'A combinar com o prestador'} 
+            />
+          </View>
+        ) : (
+          <Text style={{ textAlign: 'center', marginTop: 20, fontFamily: fonts.body }}>Não foi possível carregar o recibo.</Text>
+        )}
 
         <Pressable style={styles.primaryBtn} onPress={() => router.replace('/tabs/agenda')}>
           <MaterialIcons name="event-note" size={20} color={colors.secondary} />
@@ -65,11 +119,7 @@ export default function AgendamentoConfirmado() {
 
         <Pressable style={styles.secondaryBtn} onPress={goHome}>
           <MaterialIcons name="home" size={20} color={colors.primary} />
-          <Text style={styles.secondaryBtnText}>Voltar para Home</Text>
-        </Pressable>
-
-        <Pressable style={styles.ghostBtn}>
-          <Text style={styles.ghostText}>Fale conosco</Text>
+          <Text style={styles.secondaryBtnText}>Voltar para a Tela Inicial</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -104,6 +154,4 @@ const createStyles = (colors: any) => StyleSheet.create({
   primaryBtnText: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.onSecondaryContainer },
   secondaryBtn: { marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: 9999, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.white },
   secondaryBtnText: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.primary },
-  ghostBtn: { marginTop: 18, alignItems: 'center', paddingVertical: 8 },
-  ghostText: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.onTertiaryContainer, textDecorationLine: 'underline' },
 });
